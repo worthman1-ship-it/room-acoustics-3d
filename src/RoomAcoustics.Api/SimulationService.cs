@@ -636,8 +636,10 @@ public static class SimulationService
 
         var room = BuildRoom(request.Room, request.Model);
         var sources = BuildSource(request.Source, request.Directivity, request.ExtraSources, request.SoundPowerDb);
+        // the trace is most of the work, so it fills the first 90% of the bar; the analysis of each point fills most of the rest, and the bar reads 100% only when the job is done
+        var traceProgress = progress is null ? null : new Action<double>(f => progress(f * 0.9));
         var options = new RayTraceOptions(RayCount: request.RayCount, TemperatureC: request.TemperatureC, RelativeHumidityPercent: request.HumidityPercent,
-            Seed: request.Seed, ImageSourceOrder: EffectiveImageSourceOrder(room, request.ImageSourceOrder), Cancellation: cancel, Progress: progress,
+            Seed: request.Seed, ImageSourceOrder: EffectiveImageSourceOrder(room, request.ImageSourceOrder), Cancellation: cancel, Progress: traceProgress,
             AngleDependentAbsorption: request.AngleDependentAbsorption, Interaural: true); // for the IACC parameters: a few per cent more memory per point than its bins
 
         IReadOnlyList<Vec3> grid;
@@ -683,7 +685,12 @@ public static class SimulationService
         var clock = Stopwatch.StartNew();
         // every receiver is traced in all eight octave bands at once, so the page picks the band to show without another run
         var responses = ExtendedSourceTracer.TraceReceivers(room, sources, points, options);
-        var metrics = responses.Select(RoomAcousticsCalculator.Calculate).ToList();
+        var metrics = responses.Select((response, i) =>
+        {
+            var one = RoomAcousticsCalculator.Calculate(response);
+            progress?.Invoke(0.9 + 0.07 * (i + 1) / responses.Count);
+            return one;
+        }).ToList();
         // every parameter is read from the same traced responses, so the page switches parameter (and between a band and the broadband value) without another run
         var broadband = metrics.Select(BroadbandMetrics.From).ToList();
         var parameters = MapMetrics.ToDictionary(kv => kv.Key, kv => new MapParameterDto(kv.Value.Unit,
