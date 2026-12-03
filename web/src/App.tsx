@@ -13,7 +13,7 @@ import JobList, { useJobs } from './components/JobList';
 import ScreensPanel from './components/ScreensPanel';
 import { REDUCTIONS } from './components/Reduction';
 import Charts, { MapView } from './components/Charts';
-import Listen from './components/Listen';
+import Listen, { type ListenSaveState } from './components/Listen';
 import ThirdOctaves from './components/ThirdOctaves';
 import Reflections from './components/Reflections';
 import SourcePanel, { MAX_RECEIVERS, MAX_SOURCES } from './components/SourcePanel';
@@ -21,7 +21,7 @@ import { loadMySpectra, soundPowerOf, spectrumBands, spectrumName, storeMySpectr
 import MapSection from './components/MapSection';
 import MapBar from './components/MapBar';
 import CalculationSection from './components/CalculationSection';
-import { PROJECT_EXTENSION, PROJECT_TYPES, buildProject, download, filePickers, fromBase64, parseProject, writeProject, type ModelEdit, type ModelOrigin } from './project';
+import { PROJECT_EXTENSION, PROJECT_TYPES, buildProject, download, filePickers, fromBase64, listenFromSaved, parseProject, writeProject, type ModelEdit, type ModelOrigin } from './project';
 import { mapCsv, type ReportInfo, type SourceInfo } from './export';
 import { receiverLine } from './openPlan';
 
@@ -113,6 +113,10 @@ export default function App() {
   const balloonFiles = useRef<Record<string, File>>({});
   const projectInput = useRef<HTMLInputElement>(null);
   const projectHandle = useRef<FileSystemFileHandle | null>(null); // the project file Save overwrites
+  const listenSaved = useRef<ListenSaveState | null>(null); // the Listen tab as it is now, for a save
+  const listenLoaded = useRef<ListenSaveState | null>(null); // the Listen tab as a loaded project had it
+  const [listenEpoch, setListenEpoch] = useState(0); // counts loads, so the Listen tab starts again from the loaded project
+  const onListenState = useCallback((state: ListenSaveState) => { listenSaved.current = state; }, []);
   const [mapRaw, setMapRaw] = useState<MapRaw | null>(null);
   const mapPicture = useRef<HTMLElement>(null); // the flat map, for a picture of it
   const [mapBusy, setMapBusy] = useState(false);
@@ -488,7 +492,7 @@ export default function App() {
       const origin = modelOrigin.current;
       const project = await buildProject({ room, model: model && origin ? { origin, surfaces: groupSurfaces, outdoors } : null, source, receiver, directivity, extras, extraReceivers,
                                            balloonFiles: balloonFiles.current, settings, mapSettings, facing, rayMode, showRays, mySpectra: mine, screens,
-                                           results: { result, quick, ran, mapRaw, reflectionList } });
+                                           results: { result, quick, ran, mapRaw, reflectionList }, listen: listenSaved.current });
       const saved = await writeProject(JSON.stringify(project), `${(model?.name ?? 'room').replace(/\.[^.]+$/, '')}${PROJECT_EXTENSION}`, projectHandle.current, ask);
       if (saved) projectHandle.current = saved;
       setError(null);
@@ -569,6 +573,7 @@ export default function App() {
       // the results saved with the project are shown as they were, without calculating again; a project saved before results were kept has none
       setResult(project.results?.result ?? null); setQuick(project.results?.quick ?? false); setRan(project.results?.ran ?? null);
       setMapRaw(project.results?.mapRaw ?? null); setReflectionList(project.results?.reflectionList ?? null); setRays([]);
+      listenLoaded.current = project.listen ? listenFromSaved(project.listen) : null; setListenEpoch((n) => n + 1);
       setError(null);
     } catch (e) { setError((e as Error).message); } finally { setImporting(false); }
   };
@@ -747,7 +752,8 @@ export default function App() {
                     reflections={<Reflections spec={spec} source={sentSource} receiver={receiver} directivity={sent} onData={setReflectionList} temperatureC={settings.temperatureC} humidityPercent={settings.humidityPercent}
                                               bandIndex={settings.bandIndex} overall={settings.overall} shownHz={shownHz} online={online} disabled={!!unusable} onHighlight={setHighlight} />}
                     thirdOctaves={<ThirdOctaves params={simulateParams} disabled={!!unusable || online === false} />}
-                    listen={<Listen spec={spec} source={sentSource} receiver={receiver} directivity={sent} extraSources={extraSources} facing={facing} onFacing={setFacing} settings={listenSettings} online={online} disabled={!!unusable} />} />
+                    listen={<Listen key={listenEpoch} spec={spec} source={sentSource} receiver={receiver} directivity={sent} extraSources={extraSources} facing={facing} onFacing={setFacing} settings={listenSettings} online={online} disabled={!!unusable}
+                                   saved={listenLoaded.current} onState={onListenState} />} />
           </section>
         </div>
         {mapShown && (

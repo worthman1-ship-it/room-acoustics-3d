@@ -4,6 +4,7 @@ import type { SourceInfo } from './export';
 import type { Spectrum } from './spectra';
 import type { Settings } from './components/Sidebar';
 import type { RayMode } from './components/Viewport';
+import type { ListenSaveState } from './components/Listen';
 
 export const PROJECT_FORMAT = 'room-acoustics-3d-project';
 
@@ -25,6 +26,12 @@ type StoredOrigin = { kind: 'file'; name: string; scale: number; yUp: boolean; s
 /** The setup a result was worked out for (the page's "ran" record): what the results table and report describe. */
 export type SavedSetup = { title: string; roomLine: string; sources: SourceInfo[]; settings: Settings; inputsKey: string };
 
+/** The Listen tab as saved: its choices, and the user's own sound files (mono 32-bit floats, base64) for the room's sources. */
+export type SavedListen = {
+  output: 'headphones' | 'speakers'; speakerAngle: number; rays: number; demo: string; mode: 'room' | 'dry'; separate: boolean; soundOf: string[];
+  file: { name: string; dataBase64: string } | null; files: Record<string, { name: string; dataBase64: string }>;
+};
+
 /** The results on screen when the project was saved, shown again on load without calculating. */
 export type SavedResults = { result: SimulateResponse | null; quick: boolean; ran: SavedSetup | null; mapRaw: MapRaw | null; reflectionList: ReflectionsResult | null };
 
@@ -33,6 +40,8 @@ export type ProjectFile = {
   format: typeof PROJECT_FORMAT; version: 1; savedAt: string;
   /** absent from projects saved before results were kept in the file */
   results?: SavedResults;
+  /** absent from projects saved before the Listen tab's sounds were kept in the file */
+  listen?: SavedListen;
   room: Room; model: { origin: StoredOrigin; surfaces: Record<string, Surface>; outdoors?: boolean } | null;
   source: Point; receiver: Point; directivity: Directivity | null; extras: ExtraSource[];
   /** absent from projects saved before there were several receivers */
@@ -50,13 +59,17 @@ export type ProjectState = {
   source: Point; receiver: Point; directivity: Directivity | null; extras: ExtraSource[]; extraReceivers: ExtraReceiver[]; balloonFiles: Record<string, File>;
   settings: Settings; mapSettings: MapSettings; facing: number; rayMode: RayMode; showRays: boolean; mySpectra: Spectrum[]; screens: Screen[];
   results: SavedResults;
+  listen: ListenSaveState | null;
 };
 
-async function toBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+function bytesToBase64(bytes: Uint8Array): string {
   let text = '';
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(text);
+}
+
+async function toBase64(blob: Blob): Promise<string> {
+  return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 }
 
 export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
@@ -66,12 +79,36 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/** A sound as base64 of its 32-bit float samples, and back. */
+const soundToBase64 = (audio: Float32Array): string => bytesToBase64(new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength));
+export const soundFromBase64 = (text: string): Float32Array<ArrayBuffer> => new Float32Array(fromBase64(text).buffer);
+
+/** The Listen tab's state as it is saved in a project file. */
+export function listenToSaved(state: ListenSaveState): SavedListen {
+  const sound = (s: { name: string; audio: Float32Array }) => ({ name: s.name, dataBase64: soundToBase64(s.audio) });
+  return {
+    output: state.output, speakerAngle: state.speakerAngle, rays: state.rays, demo: state.demo, mode: state.mode, separate: state.separate, soundOf: state.soundOf,
+    file: state.fileAudio && state.fileName ? { name: state.fileName, dataBase64: soundToBase64(state.fileAudio) } : null,
+    files: Object.fromEntries(Object.entries(state.filesOf).map(([k, s]) => [k, sound(s)])),
+  };
+}
+
+/** The saved Listen tab, as the tab's state. */
+export function listenFromSaved(saved: SavedListen): ListenSaveState {
+  const sound = (s: { name: string; dataBase64: string }) => ({ name: s.name, audio: soundFromBase64(s.dataBase64) });
+  return {
+    output: saved.output, speakerAngle: saved.speakerAngle, rays: saved.rays, demo: saved.demo, mode: saved.mode, separate: saved.separate, soundOf: saved.soundOf,
+    fileName: saved.file?.name ?? null, fileAudio: saved.file ? soundFromBase64(saved.file.dataBase64) : null,
+    filesOf: Object.fromEntries(Object.entries(saved.files).map(([k, s]) => [Number(k), sound(s)])),
+  };
+}
+
 /** Gathers the state into a project file; only the measured patterns still in use are kept. */
 export async function buildProject(state: ProjectState): Promise<ProjectFile> {
   const origin = state.model?.origin;
   const used = new Set([state.directivity, ...state.extras.map((e) => e.directivity)].flatMap((d) => (d?.balloonId ? [d.balloonId] : [])));
   return {
-    format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), results: state.results,
+    format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), results: state.results, listen: state.listen ? listenToSaved(state.listen) : undefined,
     room: state.room,
     model: state.model && origin
       ? { surfaces: state.model.surfaces, outdoors: state.model.outdoors || undefined, origin: origin.kind === 'file'

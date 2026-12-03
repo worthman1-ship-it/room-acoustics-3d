@@ -105,24 +105,34 @@ async function renderMix(dries: Float32Array[], ears: { left: Float32Array; righ
   return out;
 }
 
-export default function Listen({ spec, source, receiver, directivity, extraSources, facing, onFacing, settings, online, disabled }:
+/** The tab's choices and the sounds loaded into it, as a project keeps them. */
+export type ListenSaveState = {
+  output: 'headphones' | 'speakers'; speakerAngle: number; rays: number; demo: string; mode: 'room' | 'dry'; separate: boolean; soundOf: string[];
+  fileName: string | null; fileAudio: Float32Array | null; filesOf: Record<number, { name: string; audio: Float32Array }>;
+};
+
+export default function Listen({ spec, source, receiver, directivity, extraSources, facing, onFacing, settings, online, disabled, saved, onState }:
   { spec: RoomSpec; source: Point; receiver: Point; directivity: Directivity | null; extraSources: SourceDto[]; facing: number; onFacing: (deg: number) => void;
-    settings: Settings; online: boolean | null; disabled: boolean }) {
-  const [output, setOutput] = useState<'headphones' | 'speakers'>('headphones');
-  const [speakerAngle, setSpeakerAngle] = useState(30);
-  const [rays, setRays] = useState(50_000);
+    settings: Settings; online: boolean | null; disabled: boolean;
+    /** the tab's state as a loaded project had it, read once when the tab is shown */ saved?: ListenSaveState | null; onState: (state: ListenSaveState) => void }) {
+  const [output, setOutput] = useState<'headphones' | 'speakers'>(saved?.output ?? 'headphones');
+  const [speakerAngle, setSpeakerAngle] = useState(saved?.speakerAngle ?? 30);
+  const [rays, setRays] = useState(saved?.rays ?? 50_000);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<AuraliseResult | null>(null);
-  const [demo, setDemo] = useState('speech');
-  const [fileName, setFileName] = useState<string | null>(null);
-  const [fileAudio, setFileAudio] = useState<Float32Array | null>(null);
-  const [mode, setMode] = useState<'room' | 'dry'>('room');
+  const [demo, setDemo] = useState(saved?.demo ?? 'speech');
+  const [fileName, setFileName] = useState<string | null>(saved?.fileName ?? null);
+  const [fileAudio, setFileAudio] = useState<Float32Array | null>(saved?.fileAudio ?? null);
+  const [mode, setMode] = useState<'room' | 'dry'>(saved?.mode ?? 'room');
   // with several sources, each can play a sound of its own: a demo's key, or 'file' for a file of its own
-  const [separate, setSeparate] = useState(false);
-  const [soundOf, setSoundOf] = useState<string[]>([]);
-  const [filesOf, setFilesOf] = useState<Record<number, { name: string; audio: Float32Array }>>({});
+  const [separate, setSeparate] = useState(saved?.separate ?? false);
+  const [soundOf, setSoundOf] = useState<string[]>(saved?.soundOf ?? []);
+  const [filesOf, setFilesOf] = useState<Record<number, { name: string; audio: Float32Array }>>(saved?.filesOf ?? {});
+  // reports the tab's state up, so a project saved from the page keeps it
+  useEffect(() => { onState({ output, speakerAngle, rays, demo, mode, separate, soundOf, fileName, fileAudio, filesOf }); },
+    [output, speakerAngle, rays, demo, mode, separate, soundOf, fileName, fileAudio, filesOf, onState]);
   const several = extraSources.length > 0;
   // the head heard through: the spherical model, or a measured one uploaded as a SOFA file
   const [hrtf, setHrtf] = useState<Hrtf | null>(null);
