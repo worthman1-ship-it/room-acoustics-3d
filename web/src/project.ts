@@ -87,6 +87,32 @@ export function parseProject(text: string): ProjectFile {
   return data as ProjectFile;
 }
 
+/** Project files are saved as `.room3d`. Projects saved before that were `.room3d.json`, and both still open. */
+export const PROJECT_EXTENSION = '.room3d';
+
+/** The browser's file pickers, where it has them (Chromium and Edge do; other browsers download instead). */
+type FilePickers = {
+  showSaveFilePicker?: (options: object) => Promise<FileSystemFileHandle>;
+  showOpenFilePicker?: (options: object) => Promise<FileSystemFileHandle[]>;
+};
+export const filePickers = (): FilePickers => window as unknown as FilePickers;
+export const PROJECT_TYPES = [{ description: 'Room Acoustics 3D project', accept: { 'application/json': [PROJECT_EXTENSION, '.json'] } }];
+
+/**
+ * Writes a project to a file. With a file it was saved to or opened from (`handle`), it overwrites that file without asking; `ask` (Save as) or
+ * no handle shows the save dialog. Returns the file it wrote, or null where the browser cannot write files and the project was downloaded.
+ * Throws AbortError when the user closes the dialog.
+ */
+export async function writeProject(text: string, name: string, handle: FileSystemFileHandle | null, ask: boolean): Promise<FileSystemFileHandle | null> {
+  const pickers = filePickers();
+  if (!pickers.showSaveFilePicker) { download(name, text); return null; }
+  const target = handle && !ask ? handle : await pickers.showSaveFilePicker({ suggestedName: name, types: PROJECT_TYPES });
+  const writable = await target.createWritable();
+  await writable.write(text);
+  await writable.close();
+  return target;
+}
+
 /** Offers a file to the user for saving. */
 export function download(name: string, data: BlobPart, type = 'application/json') {
   const url = URL.createObjectURL(new Blob([data], { type }));

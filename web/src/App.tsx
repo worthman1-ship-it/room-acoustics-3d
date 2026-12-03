@@ -21,7 +21,7 @@ import { loadMySpectra, soundPowerOf, spectrumBands, spectrumName, storeMySpectr
 import MapSection from './components/MapSection';
 import MapBar from './components/MapBar';
 import CalculationSection from './components/CalculationSection';
-import { buildProject, download, fromBase64, parseProject, type ModelEdit, type ModelOrigin } from './project';
+import { PROJECT_EXTENSION, PROJECT_TYPES, buildProject, download, filePickers, fromBase64, parseProject, writeProject, type ModelEdit, type ModelOrigin } from './project';
 import { mapCsv, type ReportInfo, type SourceInfo } from './export';
 import { receiverLine } from './openPlan';
 
@@ -112,6 +112,7 @@ export default function App() {
   const modelOrigin = useRef<ModelOrigin | null>(null);
   const balloonFiles = useRef<Record<string, File>>({});
   const projectInput = useRef<HTMLInputElement>(null);
+  const projectHandle = useRef<FileSystemFileHandle | null>(null); // the project file Save overwrites
   const [mapRaw, setMapRaw] = useState<MapRaw | null>(null);
   const mapPicture = useRef<HTMLElement>(null); // the flat map, for a picture of it
   const [mapBusy, setMapBusy] = useState(false);
@@ -481,14 +482,27 @@ export default function App() {
     ];
   }, [materials, model, groupSurfaces, room, settings.bandIndex, settings.overall]);
 
-  const saveProject = async () => {
+  /** Saves to the file the project was last saved to or opened from (no prompt); `ask` (Save as) or no such file shows the save dialog. */
+  const saveProject = async (ask: boolean) => {
     try {
       const origin = modelOrigin.current;
       const project = await buildProject({ room, model: model && origin ? { origin, surfaces: groupSurfaces, outdoors } : null, source, receiver, directivity, extras, extraReceivers,
                                            balloonFiles: balloonFiles.current, settings, mapSettings, facing, rayMode, showRays, mySpectra: mine, screens });
-      download(`${(model?.name ?? 'room').replace(/\.[^.]+$/, '')}.room3d.json`, JSON.stringify(project));
+      const saved = await writeProject(JSON.stringify(project), `${(model?.name ?? 'room').replace(/\.[^.]+$/, '')}${PROJECT_EXTENSION}`, projectHandle.current, ask);
+      if (saved) projectHandle.current = saved;
       setError(null);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { if ((e as Error).name !== 'AbortError') setError((e as Error).message); }
+  };
+
+  /** Opens a project with the file picker where the browser has one (so Save then overwrites that file), else with the file input. */
+  const openProject = async () => {
+    const pickers = filePickers();
+    if (!pickers.showOpenFilePicker) { projectInput.current?.click(); return; }
+    try {
+      const [handle] = await pickers.showOpenFilePicker({ types: PROJECT_TYPES, multiple: false });
+      projectHandle.current = handle;
+      await loadProject(await handle.getFile());
+    } catch (e) { if ((e as Error).name !== 'AbortError') setError((e as Error).message); }
   };
 
   /** Puts the app back as a project file left it: the model and measured patterns are read into the engine again, then every setting is set. */
@@ -656,10 +670,11 @@ export default function App() {
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400 [&>*]:whitespace-nowrap">
             <div role="group" aria-label="Project" className="flex items-center gap-1">
-              <button type="button" onClick={saveProject} className="chip" title="Save the room, model, surfaces, sources and settings to a file">Save project</button>
-              <button type="button" onClick={() => projectInput.current?.click()} disabled={importing} className="chip" title="Open a saved project">Load project…</button>
+              <button type="button" onClick={() => void saveProject(false)} className="chip" title="Save the room, model, surfaces, sources and settings to the project file, overwriting it (asks for a file the first time)">Save project</button>
+              <button type="button" onClick={() => void saveProject(true)} className="chip" title="Save the project to a new .room3d file">Save as…</button>
+              <button type="button" onClick={() => void openProject()} disabled={importing} className="chip" title="Open a saved project (.room3d)">Load project…</button>
               <button type="button" onClick={() => setJobsOpen((o) => !o)} aria-pressed={jobsOpen} className="chip" title="A list of setups to calculate one after another and compare">Job list</button>
-              <input ref={projectInput} type="file" accept=".json,.room3d.json" hidden aria-label="Project file"
+              <input ref={projectInput} type="file" accept={`${PROJECT_EXTENSION},.json`} hidden aria-label="Project file"
                      onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadProject(f); e.target.value = ''; }} />
             </div>
             <label className="flex cursor-pointer items-center gap-1.5">
