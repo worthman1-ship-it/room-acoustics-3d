@@ -793,4 +793,21 @@ public sealed class SourceAndMapTests : IClassFixture<WebApplicationFactory<Prog
         var without = await MapOf(new { room = Box(), source = P(2, 4, 1.6), metric = "C80", spacingM = 4.0, rayCount = 5_000 });
         Assert.False(without.GetProperty("parameters").TryGetProperty("SPL", out _));
     }
+
+    [Fact]
+    public async Task AMapCalculatesOnlyTheParametersChosen()
+    {
+        var all = await _http.PostAsJsonAsync("/api/map", new { room = Box(), source = P(2, 4, 1.6), metric = "C80", heightM = 1.2, spacingM = 3.0, rayCount = 5_000, imageSourceOrder = 1 });
+        Assert.Equal(HttpStatusCode.OK, all.StatusCode);
+        Assert.True((await Json(all)).GetProperty("parameters").TryGetProperty("SII", out _));
+
+        var chosen = await _http.PostAsJsonAsync("/api/map", new { room = Box(), source = P(2, 4, 1.6), metric = "C80", heightM = 1.2, spacingM = 3.0, rayCount = 5_000, imageSourceOrder = 1, parameters = new[] { "C80", "T30" } });
+        Assert.Equal(HttpStatusCode.OK, chosen.StatusCode);
+        var names = (await Json(chosen)).GetProperty("parameters").EnumerateObject().Select(p => p.Name).OrderBy(n => n).ToArray();
+        Assert.Equal(new[] { "C80", "T30" }, names);
+
+        // the parameter shown must be one of those chosen, and at least one must be chosen
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/map", new { room = Box(), source = P(2, 4, 1.6), metric = "STI", rayCount = 5_000, parameters = new[] { "C80" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/map", new { room = Box(), source = P(2, 4, 1.6), metric = "C80", rayCount = 5_000, parameters = Array.Empty<string>() })).StatusCode);
+    }
 }

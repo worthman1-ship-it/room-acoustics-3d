@@ -294,7 +294,7 @@ export default function App() {
     setMapProgress(0);
     try {
       const m = mapSettings;
-      const r = await api.map({ ...spec, source: sentSource, metric: m.metric, heightM: m.mode === 'surface' ? m.aboveM : m.heightM, spacingM: m.spacingM,
+      const r = await api.map({ ...spec, source: sentSource, metric: m.metric, parameters: m.parameters, heightM: m.mode === 'surface' ? m.aboveM : m.heightM, spacingM: m.spacingM,
                                 rayCount: m.rayCount, imageSourceOrder: settings.imageSourceOrder, temperatureC: settings.temperatureC,
                                 humidityPercent: settings.humidityPercent, directivity: sent, extraSources: extrasParam,
                                 speechLevelDbA: settings.speechLevelDbA, backgroundNc: settings.backgroundNc, voice: settings.voice, soundPowerDb: sentPower,
@@ -758,7 +758,7 @@ export default function App() {
         </div>
         {mapShown && (
           <div className={`min-h-[320px] flex-1 flex-col gap-2 ${view === 'map' ? 'flex' : 'hidden'}`}>
-            <MapBar metric={mapSettings.metric} overall={settings.overall} bandIndex={settings.bandIndex}
+            <MapBar metric={mapSettings.metric} parameters={mapSettings.parameters} overall={settings.overall} bandIndex={settings.bandIndex}
                     onMetric={(metric) => setMapSettings((m) => ({ ...m, metric }))} onOverall={(overall) => setSettings((s) => ({ ...s, overall }))}
                     onBand={(bandIndex) => setSettings((s) => ({ ...s, bandIndex, overall: false }))}
                     onExport={mapRaw ? () => download('map.csv', mapCsv(mapRaw), 'text/csv') : undefined}

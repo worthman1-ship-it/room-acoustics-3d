@@ -49,6 +49,8 @@ export type MapParams = RoomSpec & {
   /** For the STI map: speech at 1 m in dBA, the background as an NC rating (0 for none) and the voice. */
   speechLevelDbA?: number; backgroundNc?: number; voice?: 'male' | 'female';
   soundPowerDb?: number[]; stiSignal?: 'sources' | 'talker';
+  /** The parameters to calculate (absent for all of them). */
+  parameters?: string[];
   /** The surface whose first reflections to map (the Reflector parameter), and the window after the direct sound they must arrive in. */
   reflectorGroup?: string; reflectorFromMs?: number; reflectorToMs?: number;
   angleDependentAbsorption?: boolean;

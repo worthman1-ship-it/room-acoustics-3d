@@ -621,6 +621,10 @@ public static class SimulationService
         var total = power is null ? null : TotalPower(power, request.ExtraSources);
         if (power is null && shown is "SPL" or "SPLA") throw new ArgumentException("A sound pressure level map needs the source sound power.");
         var reflector = string.IsNullOrWhiteSpace(request.ReflectorGroup) ? null : request.ReflectorGroup;
+        if (request.Parameters is { Count: 0 }) throw new ArgumentException("Choose at least one parameter for the map.");
+        var chosen = request.Parameters is null ? null : new HashSet<string>(request.Parameters, StringComparer.OrdinalIgnoreCase);
+        bool Wanted(string key) => chosen is null || chosen.Contains(key);
+        if (!Wanted(shown)) throw new ArgumentException($"The map shows {shown}, which is not one of the parameters chosen for it.");
         if (shown == ReflectorMetric && reflector is null) throw new ArgumentException("A reflector coverage map needs the surface whose reflections it shows.");
         if (!double.IsFinite(request.ReflectorFromMs) || !double.IsFinite(request.ReflectorToMs) || request.ReflectorFromMs < 0 || request.ReflectorToMs <= request.ReflectorFromMs || request.ReflectorToMs > 500)
             throw new ArgumentException("The reflector window must run from 0 or more to at most 500 ms after the direct sound, and end after it starts.");
@@ -693,21 +697,25 @@ public static class SimulationService
         }).ToList();
         // every parameter is read from the same traced responses, so the page switches parameter (and between a band and the broadband value) without another run
         var broadband = metrics.Select(BroadbandMetrics.From).ToList();
-        var parameters = MapMetrics.ToDictionary(kv => kv.Key, kv => new MapParameterDto(kv.Value.Unit,
+        var parameters = MapMetrics.Where(kv => Wanted(kv.Key)).ToDictionary(kv => kv.Key, kv => new MapParameterDto(kv.Value.Unit,
             metrics.Select(m => Enumerable.Range(0, 8).Select(b => Number(kv.Value.Of(m)[b] * kv.Value.Scale)).ToArray()).ToArray(),
             broadband.Select(b => Number(kv.Value.Broadband(b) * kv.Value.Scale)).ToArray()));
-        var stis = metrics.Select(m => SpeechTransmissionIndex.Calculate(SpeechAt(fromSources, m.StrengthGDb, request.SpeechLevelDbA, total), NoiseCriterion.Curve(request.BackgroundNc),
-            (band, fm) => m.ModulationTransfer[band][ModulationIndex(fm)], voice)).ToList();
-        parameters[StiMetric] = new MapParameterDto("", null, stis.Select(Number).ToArray());
-        parameters["Alcons"] = new MapParameterDto("%", null, stis.Select(s => Number(SpeechTransmissionIndex.Alcons(s))).ToArray());
+        if (Wanted(StiMetric) || Wanted("Alcons"))
+        {
+            var stis = metrics.Select(m => SpeechTransmissionIndex.Calculate(SpeechAt(fromSources, m.StrengthGDb, request.SpeechLevelDbA, total), NoiseCriterion.Curve(request.BackgroundNc),
+                (band, fm) => m.ModulationTransfer[band][ModulationIndex(fm)], voice)).ToList();
+            if (Wanted(StiMetric)) parameters[StiMetric] = new MapParameterDto("", null, stis.Select(Number).ToArray());
+            if (Wanted("Alcons")) parameters["Alcons"] = new MapParameterDto("%", null, stis.Select(s => Number(SpeechTransmissionIndex.Alcons(s))).ToArray());
+        }
         // the SII's modulation frequencies are not the STI's, so its modulation transfer is worked out from each point's response itself
         var noise = NoiseCriterion.Curve(request.BackgroundNc);
-        parameters["SII"] = new MapParameterDto("", null, metrics.Select((m, i) => Number(Math.Round(SpeechIntelligibilityIndex.InRoom(
-            SpeechAt(fromSources, m.StrengthGDb, request.SpeechLevelDbA, total), noise,
-            (band, fm) => RoomLevels.ModulationTransfer(responses[i].Energy[band], responses[i].BinWidthS, fm)), 2))).ToArray());
-        parameters["BassRatio"] = new MapParameterDto("", null, broadband.Select(b => Number(b.BassRatio)).ToArray());
-        parameters["Brilliance"] = new MapParameterDto("", null, broadband.Select(b => Number(b.Brilliance)).ToArray());
-        if (reflector is not null)
+        if (Wanted("SII"))
+            parameters["SII"] = new MapParameterDto("", null, metrics.Select((m, i) => Number(Math.Round(SpeechIntelligibilityIndex.InRoom(
+                SpeechAt(fromSources, m.StrengthGDb, request.SpeechLevelDbA, total), noise,
+                (band, fm) => RoomLevels.ModulationTransfer(responses[i].Energy[band], responses[i].BinWidthS, fm)), 2))).ToArray());
+        if (Wanted("BassRatio")) parameters["BassRatio"] = new MapParameterDto("", null, broadband.Select(b => Number(b.BassRatio)).ToArray());
+        if (Wanted("Brilliance")) parameters["Brilliance"] = new MapParameterDto("", null, broadband.Select(b => Number(b.Brilliance)).ToArray());
+        if (reflector is not null && Wanted(ReflectorMetric))
         {
             if (!room.Faces.Any(f => IsReflectorSurface(f.Name, reflector))) throw new ArgumentException($"There is no surface '{reflector}' in this room.");
             var first = sources.Points[0];
@@ -721,7 +729,7 @@ public static class SimulationService
             }
             parameters[ReflectorMetric] = new MapParameterDto("dB", null, points.Select(Covered).ToArray());
         }
-        if (power is not null)
+        if (power is not null && (Wanted("SPL") || Wanted("SPLA")))
         {
             var spl = metrics.Select(m => PressureLevels(m.StrengthGDb, total!)).ToList();
             parameters["SPL"] = new MapParameterDto("dB", spl.Select(l => l.Select(Number).ToArray()).ToArray(), spl.Select(l => Number(SumLevels(l))).ToArray());

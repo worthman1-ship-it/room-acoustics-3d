@@ -1,7 +1,7 @@
 import { BANDS_HZ, MAP_METRICS, ONE_NUMBER_METRICS, bandLabel, type MapScale } from '../types';
 
 type Props = {
-  metric: string; overall: boolean; bandIndex: number;
+  metric: string; parameters?: string[]; overall: boolean; bandIndex: number;
   onMetric: (metric: string) => void; onOverall: (overall: boolean) => void; onBand: (band: number) => void;
   /** Saves the calculated map as a CSV, and the flat map as a picture; absent until a map has been calculated. */
   onExport?: () => void; onImage?: () => void;
@@ -22,14 +22,14 @@ function NumberBox({ label, value, placeholder, onChange }: { label: string; val
 }
 
 /** What the map shows: the parameter, and an octave band or the broadband (single-number) value. The STI and SII are one number each, so they have no bands. */
-export default function MapBar({ metric, overall, bandIndex, onMetric, onOverall, onBand, onExport, reflectorAvailable = false, unit = null, ownRange = null, scale = NO_SCALE, onScale, onImage }: Props) {
+export default function MapBar({ metric, parameters, overall, bandIndex, onMetric, onOverall, onBand, onExport, reflectorAvailable = false, unit = null, ownRange = null, scale = NO_SCALE, onScale, onImage }: Props) {
   const oneNumber = ONE_NUMBER_METRICS.includes(metric);
   const set = (patch: Partial<MapScale>) => onScale?.({ ...scale, ...patch });
   const upsideDown = scale.min !== null && scale.max !== null && scale.min >= scale.max;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1" role="group" aria-label="Map shows">
       <select aria-label="Map parameter" className="field !w-auto" value={metric} onChange={(e) => onMetric(e.target.value)}>
-        {MAP_METRICS.map((m) => <option key={m.key} value={m.key} disabled={m.key === 'Reflector' && !reflectorAvailable}>{m.label}{m.key === 'Reflector' && !reflectorAvailable ? ' (choose a surface in Settings)' : ''}</option>)}
+        {MAP_METRICS.filter((m) => !parameters || parameters.includes(m.key)).map((m) => <option key={m.key} value={m.key} disabled={m.key === 'Reflector' && !reflectorAvailable}>{m.label}{m.key === 'Reflector' && !reflectorAvailable ? ' (choose a surface in Settings)' : ''}</option>)}
       </select>
       <div role="group" aria-label="Map band" className="flex flex-wrap items-center gap-1">
         {BANDS_HZ.map((hz, i) => (

@@ -287,7 +287,9 @@ public sealed record MapRequest(
     IReadOnlyList<SourceDto>? ExtraSources = null,
     string Mode = "plan", string Axis = "x", double PositionM = 0, IReadOnlyList<double>? HeightsM = null, string? SurfaceGroup = null,
     double SpeechLevelDbA = 60, int BackgroundNc = 30, string Voice = "male", IReadOnlyList<double>? SoundPowerDb = null,
-    string? ReflectorGroup = null, double ReflectorFromMs = 5, double ReflectorToMs = 80, string StiSignal = "talker", bool AngleDependentAbsorption = false);
+    string? ReflectorGroup = null, double ReflectorFromMs = 5, double ReflectorToMs = 80, string StiSignal = "talker", bool AngleDependentAbsorption = false,
+    /// <summary>The parameters the map calculates (null for all of them); the others are left out, and their analysis is not run.</summary>
+    IReadOnlyList<string>? Parameters = null);
 
 /// <summary>One map point: where it is. Its values, for every parameter, are in <see cref="MapResponse.Parameters"/>, in the same order as the points.</summary>
 public sealed record MapPointDto(double X, double Y, double Z);

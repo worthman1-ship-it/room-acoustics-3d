@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { MapMode, MapSettings } from '../types';
+import { MAP_METRICS, type MapMode, type MapSettings } from '../types';
 import type { Frame } from '../frame';
 import { Note, Section, Slider } from './ui';
 
@@ -30,6 +30,14 @@ export default function MapSection({ settings, onSettings, surfaceChoices, refle
   const axisLo = (settings.axis === 'x' ? frame.min.x : frame.min.y) + 0.6, axisHi = (settings.axis === 'x' ? frame.max.x : frame.max.y) - 0.6;
   const mode = MODES.find((m) => m.key === settings.mode) ?? MODES[0];
   const position = Math.min(Math.max(settings.positionM, tenth(axisLo)), Math.max(tenth(axisLo), tenth(axisHi)));
+  /** Adds or takes away a parameter. The map keeps at least one; if the one shown is taken away, another is shown. All of them is stored as no list at all. */
+  const toggleParameter = (key: string) => {
+    const all: string[] = MAP_METRICS.map((m) => m.key);
+    const current: string[] = settings.parameters ?? all;
+    const next = all.filter((k) => (k === key ? !current.includes(k) : current.includes(k)));
+    if (next.length === 0) return;
+    set({ parameters: next.length === all.length ? undefined : next, metric: next.includes(settings.metric) ? settings.metric : next[0] });
+  };
 
   return (
     <Section title="Map">
@@ -96,8 +104,20 @@ export default function MapSection({ settings, onSettings, surfaceChoices, refle
       </div>
       <Slider label="Grid spacing" value={settings.spacingM} min={0.25} max={4} step={0.25} unit=" m" onChange={(v) => set({ spacingM: v })} />
       <Slider label="Rays for the map" value={settings.rayCount} min={5000} max={100000} step={5000} onChange={(v) => set({ rayCount: v })} />
+      <div role="group" aria-label="Map parameters" className="space-y-1.5">
+        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+          Parameters to calculate
+          <button type="button" className="chip" disabled={!settings.parameters} onClick={() => set({ parameters: undefined })}>All</button>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {MAP_METRICS.map((m) => {
+            const on = !settings.parameters || settings.parameters.includes(m.key);
+            return <button key={m.key} type="button" aria-pressed={on} title={m.label} onClick={() => toggleParameter(m.key)} className={`chip ${on ? 'chip-on' : ''}`}>{m.key}</button>;
+          })}
+        </div>
+      </div>
       <Note>
-        Calculate map (beside Run simulation in the side panel) works out every ISO 3382 parameter and the Speech Transmission Index at every grid point, in every octave band and as its broadband number, all at once: choose what to see in the Map view, with no need to recalculate. The time grows with both the rays and the number of points.
+        Calculate map (beside Run simulation in the side panel) traces the rays once for every grid point and works out the parameters ticked above, in every octave band and as its broadband number, all at once: choose what to see in the Map view, with no need to recalculate. Parameters left out are not worked out at all, which saves time and keeps the map's results smaller. The time grows with the rays and the number of points.
         Grid points close to a source, or too near a surface, are left out.
       </Note>
     </Section>

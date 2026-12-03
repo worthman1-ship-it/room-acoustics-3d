@@ -285,6 +285,8 @@ export type MapSettings = {
   reflectorGroup: string | null; reflectorFromMs: number; reflectorToMs: number;
   /** The colour scale and contours set for each parameter, by its key; a parameter not in it is scaled to its own values. */
   scales: Record<string, MapScale>;
+  /** The parameters the map calculates, by key (absent for all of them). The ones left out are not worked out, so the map takes less time. */
+  parameters?: string[];
 };
 
 /** One specular reflection at the receiver: the surfaces it bounces off, when it arrives after the direct sound, and its level against the direct sound. */
