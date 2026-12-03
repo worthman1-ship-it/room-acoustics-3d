@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Material, Surface } from '../types';
 import { BANDS_HZ, bandLabel } from '../types';
 import { absorptionColour } from '../frame';
+import { download } from '../project';
 import { deleteCustom, loadCustoms, loadFavourites, loadRecents, pushRecent, saveCustom, tidyCategory, toggleFavourite, type CustomMaterial } from '../materialLibrary';
 
 /** One line of the browser: a material from the engine's list, or one of the user's own. */
@@ -63,6 +64,12 @@ export default function MaterialPicker({ materials, value, label, onChange }: {
 
   const catalogue = useMemo<Row[]>(() => materials.map((m) => ({ key: `m:${m.id}`, name: m.name, category: m.category, alpha: m.alpha, id: m.id })), [materials]);
   const own = useMemo(() => customs.map(fromCustom), [customs]);
+  /** Every material in the browser, with its absorption by octave band, as a CSV file (one row per material). */
+  const exportList = () => {
+    const quote = (v: unknown) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const rows = [...own, ...catalogue].map((r) => [r.name, tidyCategory(r.category), r.custom ? 'yes' : 'no', ...r.alpha.map((a) => a ?? '')]);
+    download('materials.csv', ['Name,Category,My material,' + HEADINGS.join(','), ...rows.map((r) => r.map(quote).join(','))].join('\r\n') + '\r\n', 'text/csv');
+  };
   const current: Row | null = value.customAlpha
     ? { key: `c:${value.customName ?? 'Custom'}`, name: value.customName ?? 'Custom', category: MINE, alpha: value.customAlpha, custom: true }
     : catalogue.find((r) => r.id === value.materialId) ?? null;
@@ -191,6 +198,7 @@ export default function MaterialPicker({ materials, value, label, onChange }: {
                 {sections && !searching && (
                   <button type="button" className="chip shrink-0" onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(shownCategories))}>{allCollapsed ? 'Expand all' : 'Collapse all'}</button>
                 )}
+                <button type="button" className="chip shrink-0" onClick={exportList} title="Every material in this list with its absorption by octave band, as a CSV file">Export CSV</button>
               </div>
 
               <div className="min-h-0 flex-1 overflow-auto border-y border-white/10">
