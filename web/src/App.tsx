@@ -487,7 +487,8 @@ export default function App() {
     try {
       const origin = modelOrigin.current;
       const project = await buildProject({ room, model: model && origin ? { origin, surfaces: groupSurfaces, outdoors } : null, source, receiver, directivity, extras, extraReceivers,
-                                           balloonFiles: balloonFiles.current, settings, mapSettings, facing, rayMode, showRays, mySpectra: mine, screens });
+                                           balloonFiles: balloonFiles.current, settings, mapSettings, facing, rayMode, showRays, mySpectra: mine, screens,
+                                           results: { result, quick, ran, mapRaw, reflectionList } });
       const saved = await writeProject(JSON.stringify(project), `${(model?.name ?? 'room').replace(/\.[^.]+$/, '')}${PROJECT_EXTENSION}`, projectHandle.current, ask);
       if (saved) projectHandle.current = saved;
       setError(null);
@@ -565,7 +566,9 @@ export default function App() {
       if (project.mySpectra?.length) setMine((list) => { const next = [...list.filter((x) => !project.mySpectra!.some((y) => y.id === x.id)), ...project.mySpectra!]; storeMySpectra(next); return next; });
       setMapSettings({ ...initialMapSettings, ...project.mapSettings });
       setFacing(project.facing ?? 180); setRayMode(project.rayMode ?? 'wave'); setShowRays(project.showRays ?? true);
-      setResult(null); setMapRaw(null); setRays([]);
+      // the results saved with the project are shown as they were, without calculating again; a project saved before results were kept has none
+      setResult(project.results?.result ?? null); setQuick(project.results?.quick ?? false); setRan(project.results?.ran ?? null);
+      setMapRaw(project.results?.mapRaw ?? null); setReflectionList(project.results?.reflectionList ?? null); setRays([]);
       setError(null);
     } catch (e) { setError((e as Error).message); } finally { setImporting(false); }
   };

@@ -1,5 +1,6 @@
 import type { GeometryEdit } from './api';
-import type { Directivity, ExtraReceiver, ExtraSource, MapSettings, Point, Room, Screen, Surface } from './types';
+import type { Directivity, ExtraReceiver, ExtraSource, MapRaw, MapSettings, Point, ReflectionsResult, Room, Screen, SimulateResponse, Surface } from './types';
+import type { SourceInfo } from './export';
 import type { Spectrum } from './spectra';
 import type { Settings } from './components/Sidebar';
 import type { RayMode } from './components/Viewport';
@@ -21,9 +22,17 @@ export type ModelEdit = { fill: number[] } | { split: string } | { repair: { box
 type StoredOrigin = { kind: 'file'; name: string; scale: number; yUp: boolean; space?: number; edits?: ModelEdit[]; fills?: number[][]; dataBase64: string }
   | { kind: 'example'; name: string; space?: number; edits?: ModelEdit[]; fills?: number[][] };
 
+/** The setup a result was worked out for (the page's "ran" record): what the results table and report describe. */
+export type SavedSetup = { title: string; roomLine: string; sources: SourceInfo[]; settings: Settings; inputsKey: string };
+
+/** The results on screen when the project was saved, shown again on load without calculating. */
+export type SavedResults = { result: SimulateResponse | null; quick: boolean; ran: SavedSetup | null; mapRaw: MapRaw | null; reflectionList: ReflectionsResult | null };
+
 /** Everything the user has set up, as saved in a project file. Imported models and measured patterns are held inside it, so the file stands alone. */
 export type ProjectFile = {
   format: typeof PROJECT_FORMAT; version: 1; savedAt: string;
+  /** absent from projects saved before results were kept in the file */
+  results?: SavedResults;
   room: Room; model: { origin: StoredOrigin; surfaces: Record<string, Surface>; outdoors?: boolean } | null;
   source: Point; receiver: Point; directivity: Directivity | null; extras: ExtraSource[];
   /** absent from projects saved before there were several receivers */
@@ -40,6 +49,7 @@ export type ProjectState = {
   room: Room; model: { origin: ModelOrigin; surfaces: Record<string, Surface>; outdoors?: boolean } | null;
   source: Point; receiver: Point; directivity: Directivity | null; extras: ExtraSource[]; extraReceivers: ExtraReceiver[]; balloonFiles: Record<string, File>;
   settings: Settings; mapSettings: MapSettings; facing: number; rayMode: RayMode; showRays: boolean; mySpectra: Spectrum[]; screens: Screen[];
+  results: SavedResults;
 };
 
 async function toBase64(blob: Blob): Promise<string> {
@@ -61,7 +71,7 @@ export async function buildProject(state: ProjectState): Promise<ProjectFile> {
   const origin = state.model?.origin;
   const used = new Set([state.directivity, ...state.extras.map((e) => e.directivity)].flatMap((d) => (d?.balloonId ? [d.balloonId] : [])));
   return {
-    format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(),
+    format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), results: state.results,
     room: state.room,
     model: state.model && origin
       ? { surfaces: state.model.surfaces, outdoors: state.model.outdoors || undefined, origin: origin.kind === 'file'
