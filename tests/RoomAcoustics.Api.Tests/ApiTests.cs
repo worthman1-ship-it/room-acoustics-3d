@@ -639,9 +639,9 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
     [Fact]
     public async Task AModelWithManyFaces_HasItsImageSourceOrderLimited_ABoxKeepsWhatWasAsked()
     {
-        // a dome of 6 240 triangles: image sources grow as faces^order, so order 2 (39 million paths) is cut to 1
+        // a dome of 9 440 triangles in 4 800 planes: image sources grow as planes^order, so order 2 (23 million paths) is cut to 1
         var vertices = new List<string> { "v 0 0 -10" };
-        const int rings = 40, segs = 80;
+        const int rings = 60, segs = 80;
         for (var i = 1; i < rings; i++)
             for (var j = 0; j < segs; j++)
             {
@@ -669,6 +669,25 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
 
         var box = await Json(await _http.PostAsJsonAsync("/api/simulate", Simulation(BoxRoom(), false, P(2, 3, 1.5), P(6, 3, 1.2), rays: 1_000)));
         Assert.Equal(2, box.GetProperty("imageSourceOrderUsed").GetInt32());
+    }
+
+    [Fact]
+    public void ABoxDrawnWithHundredsOfTriangles_KeepsTheOrderAsked_AsItHasOnlySixPlanes()
+    {
+        // each side a 10 x 10 grid of squares, two triangles to a square: 1 200 faces, which by their number would be held to order 2
+        const int n = 10;
+        var finish = new RoomAcoustics.Core.SurfaceFinish(RoomAcoustics.Core.AbsorptionMaterial.Presets.HardReflective);
+        var faces = new List<RoomAcoustics.Core.PlanarFace>();
+        foreach (var axis in new[] { 0, 1, 2 })
+            foreach (var side in new[] { 0, n })
+                for (var i = 0; i < n; i++)
+                    for (var j = 0; j < n; j++)
+                    {
+                        RoomAcoustics.Core.Vec3 At(int u, int v) => axis switch { 0 => new(side, u, v), 1 => new(u, side, v), _ => new(u, v, side) };
+                        faces.Add(new("Box", new[] { At(i, j), At(i + 1, j), At(i + 1, j + 1) }, finish));
+                        faces.Add(new("Box", new[] { At(i, j), At(i + 1, j + 1), At(i, j + 1) }, finish));
+                    }
+        Assert.Equal(3, SimulationService.EffectiveImageSourceOrder(new RoomAcoustics.Core.Room3D(faces), 3));
     }
 
     [Fact]

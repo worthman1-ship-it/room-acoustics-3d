@@ -75,4 +75,32 @@ public static class RoomLevels
         }
         return total > 0 ? Math.Sqrt(re * re + im * im) / total : double.NaN;
     }
+
+    /// <summary><see cref="ModulationTransfer"/> of each band's response at each of the STI's modulation frequencies, [band][frequency], with the sines and cosines worked out once for all the bands.</summary>
+    internal static double[][] ModulationTransfers(IReadOnlyList<double[]> bands, double binWidthS)
+    {
+        var result = bands.Select(_ => new double[Sti.Modulations.Count]).ToArray();
+        var turns = new (double Cos, double Sin)[bands.Max(h => h.Length)];
+        for (var k = 0; k < Sti.Modulations.Count; k++)
+        {
+            for (var i = 0; i < turns.Length; i++)
+            {
+                var angle = 2 * Math.PI * Sti.Modulations[k] * (i + 0.5) * binWidthS;
+                turns[i] = (Math.Cos(angle), Math.Sin(angle));
+            }
+            for (var b = 0; b < bands.Count; b++)
+            {
+                var h = bands[b];
+                double re = 0, im = 0, total = 0;
+                for (var i = 0; i < h.Length; i++)
+                {
+                    re += h[i] * turns[i].Cos;
+                    im -= h[i] * turns[i].Sin;
+                    total += h[i];
+                }
+                result[b][k] = total > 0 ? Math.Sqrt(re * re + im * im) / total : double.NaN;
+            }
+        }
+        return result;
+    }
 }

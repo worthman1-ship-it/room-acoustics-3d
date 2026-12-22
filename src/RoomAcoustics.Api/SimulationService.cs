@@ -16,15 +16,14 @@ public static class SimulationService
         AbsorptionMaterial.Presets.All.Select((m, i) => new MaterialDto(i, m.Name, m.Category, m.Alpha)).ToList();
 
     /// <summary>
-    /// Image sources multiply with every reflection: about (faces to the power of the order) paths are tried. A box has six faces, but an imported model can have
-    /// thousands of triangles (25 000 of them took four minutes at order 2), so a model with many faces gets the highest order that keeps that count to about
+    /// Image sources multiply with every reflection: about (planes to the power of the order) paths are tried. A flat wall is one plane however many triangles it
+    /// is drawn with, but a curved or detailed model can have thousands of planes, so a model with many gets the highest order that keeps that count to about
     /// twenty million. A room of 200 faces or fewer is never limited. The ray tracing itself, which has a spatial index, is not affected.
     /// </summary>
     public static int EffectiveImageSourceOrder(Room3D room, int requested)
     {
-        var faces = room.Faces.Count;
-        if (faces <= 200 || requested <= 1) return requested;
-        var affordable = (int)Math.Floor(Math.Log(20_000_000) / Math.Log(faces));
+        if (room.Faces.Count <= 200 || requested <= 1) return requested;
+        var affordable = (int)Math.Floor(Math.Log(20_000_000) / Math.Log(Math.Max(2, room.MirrorCount)));
         return Math.Clamp(affordable, 1, requested);
     }
 
@@ -644,7 +643,7 @@ public static class SimulationService
         var traceProgress = progress is null ? null : new Action<double>(f => progress(f * 0.9));
         var options = new RayTraceOptions(RayCount: request.RayCount, TemperatureC: request.TemperatureC, RelativeHumidityPercent: request.HumidityPercent,
             Seed: request.Seed, ImageSourceOrder: EffectiveImageSourceOrder(room, request.ImageSourceOrder), Cancellation: cancel, Progress: traceProgress,
-            AngleDependentAbsorption: request.AngleDependentAbsorption, Interaural: true); // for the IACC parameters: a few per cent more memory per point than its bins
+            AngleDependentAbsorption: request.AngleDependentAbsorption, Interaural: new[] { "IACCearly", "IACClate", "IACCall", "BQI" }.Any(Wanted));
 
         IReadOnlyList<Vec3> grid;
         string? axis = null;
@@ -689,10 +688,11 @@ public static class SimulationService
         var clock = Stopwatch.StartNew();
         // every receiver is traced in all eight octave bands at once, so the page picks the band to show without another run
         var responses = ExtendedSourceTracer.TraceReceivers(room, sources, points, options);
-        var metrics = responses.Select((response, i) =>
+        var analysed = 0;
+        var metrics = responses.AsParallel().AsOrdered().WithCancellation(cancel).Select(response =>
         {
             var one = RoomAcousticsCalculator.Calculate(response);
-            progress?.Invoke(0.9 + 0.07 * (i + 1) / responses.Count);
+            progress?.Invoke(0.9 + 0.07 * Interlocked.Increment(ref analysed) / responses.Count);
             return one;
         }).ToList();
         // every parameter is read from the same traced responses, so the page switches parameter (and between a band and the broadband value) without another run
@@ -710,7 +710,7 @@ public static class SimulationService
         // the SII's modulation frequencies are not the STI's, so its modulation transfer is worked out from each point's response itself
         var noise = NoiseCriterion.Curve(request.BackgroundNc);
         if (Wanted("SII"))
-            parameters["SII"] = new MapParameterDto("", null, metrics.Select((m, i) => Number(Math.Round(SpeechIntelligibilityIndex.InRoom(
+            parameters["SII"] = new MapParameterDto("", null, metrics.AsParallel().AsOrdered().Select((m, i) => Number(Math.Round(SpeechIntelligibilityIndex.InRoom(
                 SpeechAt(fromSources, m.StrengthGDb, request.SpeechLevelDbA, total), noise,
                 (band, fm) => RoomLevels.ModulationTransfer(responses[i].Energy[band], responses[i].BinWidthS, fm)), 2))).ToArray());
         if (Wanted("BassRatio")) parameters["BassRatio"] = new MapParameterDto("", null, broadband.Select(b => Number(b.BassRatio)).ToArray());
@@ -727,7 +727,7 @@ public static class SimulationService
                     .Select(r => OverallLevel(r.LevelDb)).Where(double.IsFinite).DefaultIfEmpty(double.NaN).Max();
                 return Number(strongest);
             }
-            parameters[ReflectorMetric] = new MapParameterDto("dB", null, points.Select(Covered).ToArray());
+            parameters[ReflectorMetric] = new MapParameterDto("dB", null, points.AsParallel().AsOrdered().Select(Covered).ToArray());
         }
         if (power is not null && (Wanted("SPL") || Wanted("SPLA")))
         {

@@ -52,7 +52,7 @@ export default function Reflections({ spec, source, receiver, directivity, tempe
           <span className="text-[11px] text-slate-500">
             Direct sound {data.directDistanceM.toFixed(2)} m, arriving at {data.directDelayMs.toFixed(1)} ms. {data.total} reflection{data.total === 1 ? '' : 's'}
             {data.reflections.length < data.total && ` (the first ${data.reflections.length} shown)`}; level against the direct sound at {overall ? '500 Hz–1 kHz (mean)' : bandHzText(shownHz)}.
-            {data.imageSourceOrderUsed < order && ` Limited to order ${data.imageSourceOrderUsed} (many faces).`}
+            {data.imageSourceOrderUsed < order && ` Limited to order ${data.imageSourceOrderUsed} (many separate planes).`}
           </span>
         )}
         {data && <button type="button" className="chip ml-auto" onClick={() => download('reflections.csv', reflectionsCsv(data), 'text/csv')}>Reflections CSV</button>}

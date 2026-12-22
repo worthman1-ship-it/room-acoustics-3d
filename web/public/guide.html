@@ -193,7 +193,7 @@
 <h2 id="limits">14. Good to know</h2>
 <ul>
   <li>The engine is geometrical (rays and image sources): it does not model room modes or wave effects at low frequencies. Diffraction is modelled at screens' edges, round the room's own corners and as scattering at surface edges.</li>
-  <li>A model with tens of thousands of faces calculates more slowly, and is held to a lower image-source order.</li>
+  <li>A model with tens of thousands of faces calculates more slowly, and one with many separate planes (curved or detailed surfaces) is held to a lower image-source order. A flat wall counts once, however many faces it is drawn with.</li>
   <li>More rays give smoother results; the Detailed preset is slow but steady.</li>
   <li>Each method, with its formulas and the standards it follows, is described in <a href="/theory.html">Theory and references</a>.</li>
 </ul>

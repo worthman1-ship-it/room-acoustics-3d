@@ -30,16 +30,18 @@ public sealed class CornerDiffraction
     public IReadOnlyList<Edge> Edges { get; }
 
     private readonly Room3D _room;
+    private readonly Dictionary<int, int[]> _walls = new(); // for each face at an edge, the faces of the flat wall it is part of, itself first
 
     public CornerDiffraction(Room3D room)
     {
         ArgumentNullException.ThrowIfNull(room);
         _room = room;
-        Edges = room.IsConvex ? Array.Empty<Edge>() : FindEdges(room);
+        Edges = room.IsConvex ? Array.Empty<Edge>() : FindEdges();
     }
 
-    private static List<Edge> FindEdges(Room3D room)
+    private List<Edge> FindEdges()
     {
+        var room = _room;
         (long, long, long) Key(Vec3 p) => ((long)Math.Round(p.X * 1e4), (long)Math.Round(p.Y * 1e4), (long)Math.Round(p.Z * 1e4));
         var users = new Dictionary<((long, long, long), (long, long, long)), (Vec3 A, Vec3 B, List<int> Faces)>();
         for (var f = 0; f < room.BoundaryFaceCount; f++)
@@ -66,7 +68,32 @@ public sealed class CornerDiffraction
             if (f1.InwardNormal.Dot(far - a) >= -1e-6) continue;
             edges.Add(new Edge(a, b, (f1.InwardNormal + f2.InwardNormal).Normalized(), faces[0], faces[1]));
         }
+
+        if (edges.Count == 0) return edges;
+        var neighbours = new Dictionary<int, List<int>>();
+        foreach (var (_, _, faces) in users.Values)
+            foreach (var f in faces)
+            {
+                if (!neighbours.TryGetValue(f, out var list)) neighbours[f] = list = new List<int>();
+                list.AddRange(faces.Where(g => g != f));
+            }
+        foreach (var face in edges.SelectMany(e => new[] { e.Face1, e.Face2 }).Distinct())
+            _walls[face] = WallOf(face, neighbours);
         return edges;
+    }
+
+    /// <summary>
+    /// The flat wall a face is part of: the faces of its plane joined to it edge to edge, whatever they are made of. (Not all the plane's faces, as in
+    /// <see cref="Room3D.Mirrors"/>: another wall in the same plane has corners of its own.)
+    /// </summary>
+    private int[] WallOf(int face, Dictionary<int, List<int>> neighbours)
+    {
+        var wall = new List<int> { face };
+        var tried = new HashSet<int> { face };
+        for (var i = 0; i < wall.Count; i++)
+            foreach (var next in neighbours[wall[i]])
+                if (tried.Add(next) && Room3D.InOnePlane(_room.Faces[face], _room.Faces[next])) wall.Add(next);
+        return wall.ToArray();
     }
 
     /// <summary>The ways round the room's corners from <paramref name="from"/> to <paramref name="to"/>; none when the straight line between them is clear of the walls.</summary>
@@ -105,8 +132,8 @@ public sealed class CornerDiffraction
     /// Where a reflected path bends round an edge, for <see cref="ImageSourceEnumerator.EnumerateRoundCorners"/>: the route from <paramref name="image"/> (an image of
     /// one end, seen through its reflections) to the other end <paramref name="to"/>, turning at the edge. Null unless the edge's corner hides <paramref name="to"/> from
     /// that image, that is unless the real part of the straight line, from <paramref name="near"/> (where it leaves the last face it reflects from) to
-    /// <paramref name="to"/>, passes through one of the corner's own two faces. Out of the shadow the reflection's own path is the sound there, and the bend adds
-    /// nothing. (A wall drawn as several faces shadows only through the ones that meet at the edge.)
+    /// <paramref name="to"/>, passes through one of the corner's own two walls. Out of the shadow the reflection's own path is the sound there, and the bend adds
+    /// nothing. A wall drawn as several faces shadows as one.
     /// </summary>
     public Vec3? ReflectedTurn(Edge edge, Vec3 image, Vec3 to, Vec3 near) =>
         Crosses(edge.Face1, near, to) || Crosses(edge.Face2, near, to) ? TurnPoint(edge, image, to) : null;
@@ -115,8 +142,11 @@ public sealed class CornerDiffraction
     {
         var f = _room.Faces[face];
         double p = f.InwardNormal.Dot(from - f.Vertices[0]), q = f.InwardNormal.Dot(to - f.Vertices[0]);
-        if (p * q >= 0) return false;
-        return _room.FaceContains(face, from + (to - from) * (p / (p - q)));
+        if (Math.Abs(p) <= 2 * Room3D.OnePlaneM || p * q >= 0) return false; // a line that leaves the wall's own plane (a reflection off it) is not shadowed by it
+        var crossing = from + (to - from) * (p / (p - q));
+        foreach (var part in _walls[face])
+            if (_room.FaceContains(part, crossing)) return true;
+        return false;
     }
 
     /// <summary>The share of energy a path round a corner keeps, at a wavelength: the thin barrier's insertion loss at its Fresnel number, at most 20 dB.</summary>

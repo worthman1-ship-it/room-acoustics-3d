@@ -133,7 +133,7 @@ public static class ThirdOctaveSimulation
 
         var passSource = new ExtendedSource(source.Points.Select(p => p with { Directivity = Remap(p.Directivity, octaveOf) }));
         var passOptions = options with { Directivity = Remap(options.Directivity, octaveOf), BandCentresHz = centres };
-        return ExtendedSourceTracer.TraceReceivers(passRoom, passSource, receivers, passOptions).Select(RoomAcousticsCalculator.Calculate).ToList();
+        return ExtendedSourceTracer.TraceReceivers(passRoom, passSource, receivers, passOptions).AsParallel().AsOrdered().Select(RoomAcousticsCalculator.Calculate).ToList();
     }
 
     private static double[] OctaveValues(OctaveSpectrum s) => Enumerable.Range(0, 8).Select(i => s[i]).ToArray();

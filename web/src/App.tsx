@@ -672,7 +672,7 @@ export default function App() {
                 ? <>{model.triangleCount} triangles · {dims.x.toFixed(1)} × {dims.y.toFixed(1)} × {dims.z.toFixed(1)} m{model.volumeM3 !== null && <> · {model.volumeM3.toFixed(0)} m³</>}</>
                 : <>{room.lengthM} × {room.widthM} × {room.heightM} m</>}
               {result && quick && <> · statistical estimate from the standard equations (Eyring decay, each source's direct sound with its pattern towards the receiver; no rays)</>}
-              {result && !quick && <> · {result.computeSeconds.toFixed(1)} s to compute{result.imageSourceOrderUsed < settings.imageSourceOrder && <span title="Image sources multiply with the number of faces, so a model with many faces is limited to a lower order; the ray tracing is not affected."> · image sources limited to order {result.imageSourceOrderUsed} (many faces)</span>}</>}
+              {result && !quick && <> · {result.computeSeconds.toFixed(1)} s to compute{result.imageSourceOrderUsed < settings.imageSourceOrder && <span title="Image sources multiply with the number of separate planes, so a model with many (curved or detailed surfaces) is limited to a lower order; the ray tracing is not affected."> · image sources limited to order {result.imageSourceOrderUsed} (many separate planes)</span>}</>}
               {result && ran && ran.inputsKey !== inputsKey && <span data-testid="stale" className="text-amber-300"> · inputs changed since this was calculated</span>}
             </p>
           </div>

@@ -102,6 +102,71 @@ public class CornerDiffractionTests
     }
 
     [Fact]
+    public void ATwoReflectionPathRoundTheCorner_IsFound_ThoughTheOtherOrderOfItsWallsIsTriedFirst()
+    {
+        // The floor and the wall x = 0, at right angles, make the same image in either order, but only one order is a path: the one that is not must not
+        // take its place.
+        var room = LRoom(0.2);
+        var corners = new CornerDiffraction(room);
+        var wall = WallAtXZero(room);
+        var bent = ImageSourceEnumerator.EnumerateRoundCorners(room, Source, Hidden, 2, corners);
+        Assert.Contains(bent, a => a.Faces.Count == 2 && a.Faces.Contains(0) && a.Faces.Contains(wall));
+    }
+
+    /// <summary>The room with every wall cut into triangles, each of them cut into four, as an imported model might be.</summary>
+    private static Room3D InTriangles(Room3D room)
+    {
+        // the L-shaped floor and ceiling are fanned from their corner at the origin, which sees all of them
+        var triangles = room.Faces.SelectMany(f =>
+        {
+            var start = f.Vertices.Count == 4 ? 0 : f.Vertices.ToList().FindIndex(v => v.X == 0 && v.Y == 0);
+            var v = Enumerable.Range(0, f.Vertices.Count).Select(k => f.Vertices[(start + k) % f.Vertices.Count]).ToArray();
+            return Enumerable.Range(1, v.Length - 2).Select(k => (A: v[0], B: v[k], C: v[k + 1], Face: f));
+        });
+        return new Room3D(triangles.SelectMany(t =>
+        {
+            Vec3 ab = (t.A + t.B) * 0.5, bc = (t.B + t.C) * 0.5, ca = (t.C + t.A) * 0.5;
+            return new[] { new[] { t.A, ab, ca }, new[] { ab, t.B, bc }, new[] { ca, bc, t.C }, new[] { ab, bc, ca } }
+                .Select(corners => new PlanarFace(t.Face.Name, corners, t.Face.Finish));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // walls that reflect nothing still cast a shadow
+    public void ARoomDrawnInTriangles_BendsTheSameReflections_AsOneOfWholeWalls(bool deadCorner)
+    {
+        var room = LRoom(0.2);
+        if (deadCorner)
+        {
+            var edge = Assert.Single(new CornerDiffraction(room).Edges);
+            room = new Room3D(room.Faces.Select((f, i) => new PlanarFace(f.Name, f.Vertices, i == edge.Face1 || i == edge.Face2 ? Finish(1) : f.Finish)));
+        }
+        Vec3 source = new(8.1, 1.7, 1.13), receiver = new(1.9, 7.6, 1.31); // no turn falls just where the triangles divide the corner
+        string[] Bent(Room3D r) => ImageSourceEnumerator.EnumerateRoundCorners(r, source, receiver, 2, new CornerDiffraction(r), withPaths: true)
+            .Select(a => FormattableString.Invariant($"{a.DistanceM:0.00000} {a.Bend!.Turn.Z:0.00000} {string.Join(' ', a.Path!.Select(p => FormattableString.Invariant($"{p.X + 1e-9:0.0000},{p.Y + 1e-9:0.0000},{p.Z + 1e-9:0.0000}")))}"))
+            .Order(StringComparer.Ordinal).ToArray();
+
+        var whole = Bent(room);
+        Assert.NotEmpty(whole);
+        Assert.Equal(whole, Bent(InTriangles(room)));
+    }
+
+    [Fact]
+    public void AWallShadowsOnlyItsOwnCorners_NotThoseOfAnotherWallInItsPlane()
+    {
+        // two pillars standing out from the wall y = 10, their fronts in the plane y = 6 but not joined: a line through the second one's front
+        // is not in the shadow of the first one's corners
+        var room = Room3D.Extrude(new[] { (0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (9.0, 10.0), (9.0, 6.0), (7.0, 6.0), (7.0, 10.0), (4.0, 10.0), (4.0, 6.0), (2.0, 6.0), (2.0, 10.0), (0.0, 10.0) },
+            3, Finish(0.2), Finish(0.2), Finish(0.2));
+        var corners = new CornerDiffraction(room);
+        Assert.Equal(4, corners.Edges.Count);
+        Vec3 below = new(8, 2, 1.5), above = new(8, 9, 1.5); // the line between them crosses y = 6 at x = 8, in the second pillar's front
+        foreach (var edge in corners.Edges)
+            Assert.Equal(edge.A.X > 6, corners.ReflectedTurn(edge, below, above, below) is not null);
+    }
+
+    [Fact]
     public void TheTracer_AddsTheBentReflections_ToTheHiddenReceiver_EachCutByItsBend()
     {
         var room = LRoom(0.5);

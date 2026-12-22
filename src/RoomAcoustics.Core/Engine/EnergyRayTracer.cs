@@ -225,18 +225,20 @@ public static class EnergyRayTracer
         var scattering = room.Faces.Select(f => f.Finish.ScatteringCoefficients).ToArray();
         var sourceDirectivity = options.Directivity ?? SourceDirectivity.Omnidirectional;
 
-        // the paths' reflection points are kept when the edges' diffraction needs the legs either side of each reflection
-        var arrivals = receivers.Select(r => options.ImageSourceOrder > 0
-            ? ImageSourceEnumerator.Enumerate(room, source, r, options.ImageSourceOrder, withPaths: options.EdgeDiffraction || options.AngleDependentAbsorption)
-            : Array.Empty<ImageArrival>()).ToArray();
+        // the paths' reflection points are kept when the edges' diffraction needs the legs either side of each reflection; a map's receivers are searched side by side
+        var sideBySide = new ParallelOptions { CancellationToken = options.Cancellation };
+        var arrivals = new IReadOnlyList<ImageArrival>[receivers.Count];
+        Parallel.For(0, receivers.Count, sideBySide, r => arrivals[r] = options.ImageSourceOrder > 0
+            ? ImageSourceEnumerator.Enumerate(room, source, receivers[r], options.ImageSourceOrder, withPaths: options.EdgeDiffraction || options.AngleDependentAbsorption)
+            : Array.Empty<ImageArrival>());
 
         var axes = receivers.Select(r => LateralAxis(source, r)).ToArray();
         // the ways the direct sound bends round the room's corners to a receiver the walls hide it from (the same in every band)
         var corners = options.CornerDiffraction && !room.IsConvex ? new CornerDiffraction(room) : null;
         var bends = receivers.Select(r => corners?.Paths(source, r) ?? Array.Empty<CornerDiffraction.Path>()).ToArray();
-        // and the image paths a corner hides, bent round it (each cut by its bend in SpecularPathEnergy); a map's receivers are searched side by side
+        // and the image paths a corner hides, bent round it (each cut by its bend in SpecularPathEnergy)
         if (corners is { Edges.Count: > 0 } && options.ImageSourceOrder > 0)
-            Parallel.For(0, receivers.Count, new ParallelOptions { CancellationToken = options.Cancellation }, r =>
+            Parallel.For(0, receivers.Count, sideBySide, r =>
                 arrivals[r] = arrivals[r].Concat(ImageSourceEnumerator.EnumerateRoundCorners(room, source, receivers[r],
                     Math.Min(options.ImageSourceOrder, CornerDiffraction.MaxReflections), corners,
                     withPaths: options.EdgeDiffraction || options.AngleDependentAbsorption)).ToArray());
@@ -267,7 +269,7 @@ public static class EnergyRayTracer
             // The direct sound and the specular image paths, worked out before the rays so that the first arrival is known (the interaural windows
             // are timed from it), and added after them.
             var analytic = new List<(int Bin, double Energy, Vec3 Direction)>[receivers.Count];
-            for (var r = 0; r < receivers.Count; r++)
+            Parallel.For(0, receivers.Count, sideBySide, r =>
             {
                 analytic[r] = new List<(int, double, Vec3)>();
                 var receiver = receivers[r];
@@ -303,7 +305,7 @@ public static class EnergyRayTracer
                     var bin = (int)(arrival.DistanceM / speed / options.BinWidthS);
                     if (bin < binCount) analytic[r].Add((bin, pathEnergy, arrival.FinalDirection));
                 }
-            }
+            });
             var first = analytic.Select(a => a.Where(x => x.Energy > 0).Select(x => x.Bin).DefaultIfEmpty(-1).Min()).ToArray();
 
             var bins = TraceBand(room, source, receivers, axes, alpha, scatter, through, airDbPerM, options, speed, binCount, directivity, earNormals, band, index, edges, first, angles);
@@ -470,9 +472,10 @@ public static class EnergyRayTracer
         });
 
         var total = receivers.Select((_, r) => new Bins(binCount, earNormals?[r], band, options.ArrivalDirections, options.EarGains?[r], Windows(r))).ToArray();
-        foreach (var local in partials)
-            for (var r = 0; r < receivers.Count; r++)
-                total[r].Add(local[r]);
+        Parallel.For(0, receivers.Count, new ParallelOptions { CancellationToken = options.Cancellation }, r =>
+        {
+            foreach (var local in partials) total[r].Add(local[r]);
+        });
         return total;
     }
 
@@ -488,12 +491,14 @@ public static class EnergyRayTracer
         var lastFace = -1;
         var segment = 0;
         var scattered = false;
+        (double Length, int Face)? known = null; // where the ray goes next, when the edges' diffraction has already looked
         var maxTimeM = options.MaxTimeS * speed;
         var radius = options.ReceiverRadiusM;
 
         while (energy >= cutoffEnergy && pathM < maxTimeM)
         {
-            var (length, face) = room.NearestHit(position, direction, lastFace);
+            var (length, face) = known ?? room.NearestHit(position, direction, lastFace);
+            known = null;
             if (face < 0) break;
 
             // Segment 0 is the direct sound, which is added analytically; only later segments are counted.
@@ -542,12 +547,14 @@ public static class EnergyRayTracer
                 var cos = Math.Abs(direction.Dot(normal));
                 if (!edges.NoneWhatever(face, cos, length))
                 {
-                    var (onward, _) = room.NearestHit(position, direction - normal * (2 * direction.Dot(normal)), face);
+                    known = room.NearestHit(position, direction - normal * (2 * direction.Dot(normal)), face);
+                    var onward = known.Value.Length;
                     s = edges.Combined(face, s, cos, length, onward > 0 && double.IsFinite(onward) ? onward : length);
                 }
             }
             direction = Reflect(direction, normal, s, options.ScatteringModel, ref rng, out var sendDiffusely);
             scattered |= sendDiffusely;
+            if (sendDiffusely) known = null; // it did not go on specularly
 
             lastFace = face;
             segment++;

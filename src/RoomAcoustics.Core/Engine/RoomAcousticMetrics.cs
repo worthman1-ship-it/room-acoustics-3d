@@ -103,7 +103,7 @@ public static class RoomAcousticsCalculator
         var stLate = new double[8];
         var stTotal = new double[8];
         var eel = new double[8];
-        var mtf = new double[8][];
+        var mtf = RoomLevels.ModulationTransfers(ir.Energy, ir.BinWidthS);
         var gDirect = new double[8];
         var directToReverberant = new double[8];
 
@@ -150,8 +150,6 @@ public static class RoomAcousticsCalculator
             {
                 stEarly[b] = stLate[b] = stTotal[b] = double.NaN;
             }
-
-            mtf[b] = SpeechTransmissionIndex.Modulations.Select(fm => RoomLevels.ModulationTransfer(h, dt, fm)).ToArray();
 
             var reference = ir.ReferenceEnergy10m[b];
             gEarly[b] = StrengthDb(early80, reference);

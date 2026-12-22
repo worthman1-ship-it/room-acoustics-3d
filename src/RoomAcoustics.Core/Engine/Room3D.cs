@@ -234,6 +234,65 @@ public sealed class Room3D
         return Enumerable.Range(0, count).Select(i => perimeter[Find(i)] > 0 ? 4 * area[Find(i)] / perimeter[Find(i)] : 0).ToArray();
     }
 
+    /// <summary>The faces of one plane, in order, and a sphere that holds them all.</summary>
+    internal sealed record Mirror(int[] Faces, Vec3 Centre, double RadiusM);
+
+    private Mirror[]? _mirrors;
+
+    /// <summary>
+    /// The mirrors the image-source method reflects in: the faces grouped by plane, as every face of one plane (a wall drawn as many triangles) makes the same
+    /// image. Screens are kept apart from walls, and a face that reflects nothing specular in any band (an opening) is in none. Each group's faces are in
+    /// order, and the groups are in the order of their first faces.
+    /// </summary>
+    internal IReadOnlyList<Mirror> Mirrors => _mirrors ??= FindMirrors();
+
+    /// <summary>How many separate planes the image-source method reflects in: its work grows as this number to the power of the order.</summary>
+    public int MirrorCount => Mirrors.Count;
+
+    private Mirror[] FindMirrors()
+    {
+        var groups = new List<List<int>>();
+        // Faces of one plane nearly always round to one key. A few that fall either side of a rounding step only make a second, equal mirror.
+        var byKey = new Dictionary<(bool, long, long, long, long), List<List<int>>>();
+        for (var f = 0; f < Faces.Count; f++)
+        {
+            var face = Faces[f];
+            if (ReflectsNothing(face)) continue;
+            var n = face.InwardNormal;
+            var key = (face.IsScreen, (long)Math.Round(n.X * 1e3), (long)Math.Round(n.Y * 1e3), (long)Math.Round(n.Z * 1e3), (long)Math.Round(n.Dot(face.Vertices[0]) * 1e2));
+            if (!byKey.TryGetValue(key, out var candidates)) byKey[key] = candidates = new List<List<int>>();
+            var group = candidates.Find(g => InOnePlane(Faces[g[0]], face));
+            if (group is null)
+            {
+                group = new List<int>();
+                candidates.Add(group);
+                groups.Add(group);
+            }
+            group.Add(f);
+        }
+        return groups.Select(g =>
+        {
+            var corners = g.SelectMany(f => Faces[f].Vertices).ToList();
+            var centre = new Vec3(corners.Min(v => v.X) + corners.Max(v => v.X), corners.Min(v => v.Y) + corners.Max(v => v.Y), corners.Min(v => v.Z) + corners.Max(v => v.Z)) * 0.5;
+            return new Mirror(g.ToArray(), centre, corners.Max(v => (v - centre).Length));
+        }).ToArray();
+    }
+
+    /// <summary>How far off a face's plane another face's corners may be and still be in that plane: as far as an imported model's corners are moved to weld them.</summary>
+    internal const double OnePlaneM = 1e-4;
+
+    /// <summary>Whether a face lies in another's plane, and faces the same way.</summary>
+    internal static bool InOnePlane(RoomFace first, RoomFace face) =>
+        first.InwardNormal.Dot(face.InwardNormal) > 1 - 1e-6 && face.Vertices.All(v => Math.Abs(first.InwardNormal.Dot(v - first.Vertices[0])) <= OnePlaneM);
+
+    /// <summary>Whether a face has no specular reflection in any band: it takes or scatters everything.</summary>
+    private static bool ReflectsNothing(RoomFace face)
+    {
+        var alpha = face.Finish.Material.ToOctaveSpectrum();
+        var scatter = face.Finish.ScatteringCoefficients;
+        return Enumerable.Range(0, 8).All(b => alpha[b] >= 1 || scatter[b] >= 1 || (face.IsScreen && face.Finish.Transmission(b) >= 1));
+    }
+
     public double VolumeM3 { get; }
 
     /// <summary>The area of the closed surface (a screen's area is in its face).</summary>

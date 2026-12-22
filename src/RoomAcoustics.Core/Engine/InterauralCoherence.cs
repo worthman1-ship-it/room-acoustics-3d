@@ -30,7 +30,7 @@ public static class InterauralCoherence
     /// <summary>The early window's end after the first arrival, s, and the late window's.</summary>
     public const double EarlyEndS = 0.08, LateEndS = 1.0;
 
-    private const double LagLimitS = 0.001, LagStepS = 0.00001, SpeedOfSoundMs = 343;
+    private const double LagStepS = 0.00001, SpeedOfSoundMs = 343;
 
     /// <summary>The cell for sound coming from a direction whose cosine to the left-ear axis is <paramref name="cosToLeft"/>.</summary>
     public static int Cell(double cosToLeft)
@@ -59,7 +59,7 @@ public static class InterauralCoherence
         ArgumentNullException.ThrowIfNull(cells);
         if (cells.Count != Cells) throw new ArgumentException($"There must be {Cells} cells.", nameof(cells));
         double left = 0, right = 0;
-        var weights = new List<(double Weight, double DelayS)>();
+        var weights = new List<(double Weight, int Cell)>();
         for (var k = 0; k < Cells; k++)
         {
             if (!(cells[k] > 0)) continue;
@@ -67,21 +67,31 @@ public static class InterauralCoherence
             double pl = HeadShadow.PowerGain(band, c), pr = HeadShadow.PowerGain(band, -c);
             left += cells[k] * pl;
             right += cells[k] * pr;
-            weights.Add((cells[k] * Math.Sqrt(pl * pr), (HeadShadow.PathAroundHeadM(-c) - HeadShadow.PathAroundHeadM(c)) / SpeedOfSoundMs));
+            weights.Add((cells[k] * Math.Sqrt(pl * pr), k));
         }
         if (!(left > 0 && right > 0)) return double.NaN;
 
-        var centre = OctaveSpectrum.Frequencies[band];
         var best = 0.0;
         // every 10 us across the ±1 ms, and each arrival's own delay, where one arrival on its own peaks
-        var steps = (int)Math.Round(LagLimitS / LagStepS);
-        var lags = Enumerable.Range(-steps, 2 * steps + 1).Select(i => i * LagStepS).Concat(weights.Select(w => w.DelayS).Where(d => Math.Abs(d) <= LagLimitS));
-        foreach (var lag in lags)
+        foreach (var row in Autocorrelations[band].Value.Where((_, i) => i < GridLags || cells[i - GridLags] > 0))
         {
             var sum = 0.0;
-            foreach (var (weight, delay) in weights) sum += weight * BandAutocorrelation(centre, lag - delay);
+            foreach (var (weight, cell) in weights) sum += weight * row[cell];
             best = Math.Max(best, Math.Abs(sum));
         }
         return Math.Min(1, best / Math.Sqrt(left * right));
     }
+
+    private const int GridLags = 201; // 2 LagLimitS / LagStepS + 1
+
+    /// <summary>
+    /// ρ(τ - Δ_k) in each band, the same for every receiver, so worked out once: a row for each lag τ (the <see cref="GridLags"/> steps across ±1 ms, then each
+    /// cell's own delay, all of which are within it) with a value for each cell k.
+    /// </summary>
+    private static readonly Lazy<double[][]>[] Autocorrelations = Enumerable.Range(0, 8).Select(band => new Lazy<double[][]>(() =>
+    {
+        var delays = Enumerable.Range(0, Cells).Select(CellCosine).Select(c => (HeadShadow.PathAroundHeadM(-c) - HeadShadow.PathAroundHeadM(c)) / SpeedOfSoundMs).ToArray();
+        return Enumerable.Range(-(GridLags / 2), GridLags).Select(i => i * LagStepS).Concat(delays)
+            .Select(lag => delays.Select(delay => BandAutocorrelation(OctaveSpectrum.Frequencies[band], lag - delay)).ToArray()).ToArray();
+    })).ToArray();
 }

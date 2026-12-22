@@ -19,7 +19,7 @@ public sealed record AcousticMap(IReadOnlyList<Vec3> Receivers, IReadOnlyList<Ro
     public static AcousticMap Calculate(Room3D room, ExtendedSource source, IReadOnlyList<Vec3> receivers, RayTraceOptions? options = null)
     {
         var responses = ExtendedSourceTracer.TraceReceivers(room, source, receivers, options);
-        var metrics = responses.Select(RoomAcousticsCalculator.Calculate).ToList();
+        var metrics = responses.AsParallel().AsOrdered().Select(RoomAcousticsCalculator.Calculate).ToList();
         var kept = responses.Select(r => r with { LateralEnergy = null, LateralAmplitudeEnergy = null }).ToList();
         return new AcousticMap(receivers, metrics, kept);
     }

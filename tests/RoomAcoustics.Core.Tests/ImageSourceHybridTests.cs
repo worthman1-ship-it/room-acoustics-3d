@@ -21,6 +21,41 @@ public class ImageSourceHybridTests
         return ir.Energy[band].Take(bins).Sum();
     }
 
+    /// <summary>The room with each four-cornered face drawn as two triangles, each cut in four <paramref name="times"/> times.</summary>
+    private static Room3D Triangulated(Room3D room, int times)
+    {
+        var triangles = room.Faces.SelectMany(f => new[] { (F: f, A: f.Vertices[0], B: f.Vertices[1], C: f.Vertices[2]), (F: f, A: f.Vertices[0], B: f.Vertices[2], C: f.Vertices[3]) }).ToList();
+        for (var i = 0; i < times; i++)
+            triangles = triangles.SelectMany(t =>
+            {
+                Vec3 ab = (t.A + t.B) * 0.5, bc = (t.B + t.C) * 0.5, ca = (t.C + t.A) * 0.5;
+                return new[] { (F: t.F, A: t.A, B: ab, C: ca), (F: t.F, A: ab, B: t.B, C: bc), (F: t.F, A: ca, B: bc, C: t.C), (F: t.F, A: ab, B: bc, C: ca) };
+            }).ToList();
+        return new Room3D(triangles.Select(t => new PlanarFace(t.F.Name, new[] { t.A, t.B, t.C }, t.F.Finish)));
+    }
+
+    [Fact]
+    public void AWallDrawnAsManyTriangles_IsOneMirror_AndGivesThePathsOfTheWholeWall()
+    {
+        var whole = Box(0.2);
+        var cut = Triangulated(whole, 2);
+        Assert.Equal(192, cut.Faces.Count);
+        Assert.Equal(6, cut.MirrorCount);
+
+        string[] Paths(Room3D room) => ImageSourceEnumerator.Enumerate(room, Source, Receiver, 3)
+            .Select(a => $"{string.Join(",", a.Faces.Select(f => room.Faces[f].Name))} {a.DistanceM:0.000000}").Order().ToArray();
+        Assert.Equal(Paths(whole), Paths(cut));
+    }
+
+    [Fact]
+    public void AFaceThatReflectsNothingInAnyBand_IsNoMirror()
+    {
+        var open = Box(0.2).WithFinishes((i, f) => i == 1
+            ? new SurfaceFinish(new AbsorptionMaterial("Open", "Test", Enumerable.Repeat((double?)1, 8).ToArray())) : f.Finish);
+        Assert.Equal(5, open.MirrorCount);
+        Assert.DoesNotContain(ImageSourceEnumerator.Enumerate(open, Source, Receiver, 2), a => a.Faces.Contains(1));
+    }
+
     [Fact]
     public void Enumerate_FirstOrderInABox_GivesTheSixMirrorImageDistances()
     {
