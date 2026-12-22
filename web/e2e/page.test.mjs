@@ -28,6 +28,8 @@ const showMap = (page) => page.getByRole('tab', { name: 'Map', exact: true }).cl
 
 async function open(viewport = { width: 1280, height: 800 }) {
   const page = await browser.newPage({ viewport });
+  // a test cannot answer the system's Save as window, so the page saves as it does in a browser without one: by a download
+  await page.addInitScript(() => { delete window.showSaveFilePicker; });
   const problems = [];
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
@@ -1225,7 +1227,7 @@ test('a project is saved to a file and loaded back, with its model and settings'
   await page.getByLabel('Length', { exact: true }).fill('20');
   await page.getByText(/20 × 8 × 4 m/).waitFor();
   const [roomDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save project' }).click()]);
-  assert.match(roomDownload.suggestedFilename(), /\.room3d\.json$/);
+  assert.match(roomDownload.suggestedFilename(), /\.room3d$/);
   const roomFile = await roomDownload.path();
   await page.getByLabel('Length', { exact: true }).fill('30');
   await page.getByText(/30 × 8 × 4 m/).waitFor();
@@ -1236,7 +1238,7 @@ test('a project is saved to a file and loaded back, with its model and settings'
   await page.locator('input[type=file][accept*=".dae"]').setInputFiles({ name: 'Sketch.dae', mimeType: 'model/vnd.collada+xml', buffer: Buffer.from(dae) });
   await heading.filter({ hasText: 'Sketch.dae' }).waitFor();
   const [modelDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save project' }).click()]);
-  assert.match(modelDownload.suggestedFilename(), /^Sketch\.room3d\.json$/);
+  assert.match(modelDownload.suggestedFilename(), /^Sketch\.room3d$/);
   const modelFile = await modelDownload.path();
   await page.getByRole('button', { name: 'Use box room' }).click();
   await heading.filter({ hasText: 'Room Acoustics' }).waitFor();

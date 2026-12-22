@@ -252,6 +252,7 @@ public static class EnergyRayTracer
         var early = receivers.Select(_ => new double[8][]).ToArray();
         var late = receivers.Select(_ => new double[8][]).ToArray();
         var reference = new double[8];
+        var partials = new Bins[Math.Min(options.RayCount, ChunkCount)][]; // kept from band to band: for a map they are gigabytes to make afresh
         for (var band = 0; band < 8; band++)
         {
             options.Cancellation.ThrowIfCancellationRequested();
@@ -308,7 +309,7 @@ public static class EnergyRayTracer
             });
             var first = analytic.Select(a => a.Where(x => x.Energy > 0).Select(x => x.Bin).DefaultIfEmpty(-1).Min()).ToArray();
 
-            var bins = TraceBand(room, source, receivers, axes, alpha, scatter, through, airDbPerM, options, speed, binCount, directivity, earNormals, band, index, edges, first, angles);
+            var bins = TraceBand(room, source, receivers, axes, alpha, scatter, through, airDbPerM, options, speed, binCount, directivity, earNormals, band, index, edges, first, angles, partials);
 
             for (var r = 0; r < receivers.Count; r++)
             {
@@ -347,7 +348,8 @@ public static class EnergyRayTracer
     {
         private readonly Vec3? _earNormal;
         private readonly Func<int, Vec3, double>? _earGain;
-        private readonly int _band;
+        private int _band;
+        private int _used; // the bins from here on are still empty
 
         /// <param name="earNormal">If given, the unit vector out of the ear, so that the energy is also weighted by the head's shadow.</param>
         /// <param name="band">The octave band the shadow is worked out for.</param>
@@ -376,7 +378,19 @@ public static class EnergyRayTracer
         /// <summary>Each bin's energy times the x, y and z of the direction it comes from, summed: their sum over the energy is the mean direction.</summary>
         public double[][]? From { get; }
 
-        private readonly (int First, int EarlyBins, int LateBins, Vec3? Left)? _interaural;
+        private (int First, int EarlyBins, int LateBins, Vec3? Left)? _interaural;
+
+        /// <summary>Empties the bins for another band, whose first arrival may be another.</summary>
+        public void Restart(int band, (int First, int EarlyBins, int LateBins, Vec3? Left)? interaural)
+        {
+            _band = band;
+            _interaural = interaural;
+            foreach (var bins in new[] { Energy, Lateral, LateralAmplitude, Shadowed, From?[0], From?[1], From?[2] })
+                if (bins is not null) Array.Clear(bins, 0, _used);
+            if (EarlyCells is not null) Array.Clear(EarlyCells);
+            if (LateCells is not null) Array.Clear(LateCells);
+            _used = 0;
+        }
 
         /// <summary>The energy of the early and late windows by lateral angle, when it is gathered.</summary>
         public double[]? EarlyCells { get; }
@@ -389,6 +403,7 @@ public static class EnergyRayTracer
 
         public void Add(int bin, double energy, Vec3 direction, Vec3 lateralAxis)
         {
+            if (bin >= _used) _used = bin + 1;
             var cos = direction.Dot(lateralAxis);
             Energy[bin] += energy;
             Lateral[bin] += energy * cos * cos;
@@ -413,7 +428,8 @@ public static class EnergyRayTracer
 
         public void Add(Bins other)
         {
-            for (var i = 0; i < Energy.Length; i++)
+            _used = Math.Max(_used, other._used);
+            for (var i = 0; i < other._used; i++)
             {
                 Energy[i] += other.Energy[i];
                 Lateral[i] += other.Lateral[i];
@@ -440,14 +456,13 @@ public static class EnergyRayTracer
 
     private static Bins[] TraceBand(Room3D room, Vec3 source, IReadOnlyList<Vec3> receivers, IReadOnlyList<Vec3> axes,
         double[] alpha, double[] scatter, double[] through, double airDbPerM, RayTraceOptions options, double speed, int binCount, SourceDirectivity directivity,
-        IReadOnlyList<Vec3>? earNormals, int band, ReceiverIndex? index, EdgeScattering? edges, int[] first, AngleLoss? angles)
+        IReadOnlyList<Vec3>? earNormals, int band, ReceiverIndex? index, EdgeScattering? edges, int[] first, AngleLoss? angles, Bins[][] partials)
     {
         (int, int, int, Vec3?)? Windows(int r) => options.Interaural
             ? (first[r], (int)Math.Round(InterauralCoherence.EarlyEndS / options.BinWidthS), (int)Math.Round(InterauralCoherence.LateEndS / options.BinWidthS), options.HeadLeft)
             : null;
         var rayCount = options.RayCount;
-        var chunks = Math.Min(rayCount, ChunkCount);
-        var partials = new Bins[chunks][];
+        var chunks = partials.Length;
         var airFactorPerM = Math.Pow(10, -airDbPerM / 10);
         var launchEnergy = 1.0 / rayCount;
         var cutoffEnergy = launchEnergy * Math.Pow(10, -options.CutoffDb / 10);
@@ -455,7 +470,9 @@ public static class EnergyRayTracer
         var finished = 0;
         Parallel.For(0, chunks, new ParallelOptions { CancellationToken = options.Cancellation }, chunk =>
         {
-            var local = receivers.Select((_, r) => new Bins(binCount, earNormals?[r], band, options.ArrivalDirections, options.EarGains?[r], Windows(r))).ToArray();
+            if (partials[chunk] is { } used)
+                for (var r = 0; r < used.Length; r++) used[r].Restart(band, Windows(r));
+            var local = partials[chunk] ??= receivers.Select((_, r) => new Bins(binCount, earNormals?[r], band, options.ArrivalDirections, options.EarGains?[r], Windows(r))).ToArray();
             var scratch = index?.NewScratch();
             var start = (int)((long)chunk * rayCount / chunks);
             var end = (int)((long)(chunk + 1) * rayCount / chunks);
@@ -467,7 +484,6 @@ public static class EnergyRayTracer
                 TraceRay(room, source, receivers, axes, alpha, scatter, through, airFactorPerM, options, speed, binCount,
                     launchEnergy, directivity, cutoffEnergy, ref rng, local, index, scratch, edges, angles);
             }
-            partials[chunk] = local;
             options.Progress?.Invoke((band + Interlocked.Increment(ref finished) / (double)chunks) / 8);
         });
 

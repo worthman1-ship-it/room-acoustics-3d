@@ -81,7 +81,7 @@
 <p>Levels are <span class="m">10 \lg</span> of an energy ratio, where <span class="m">\lg = \log_{10}</span>. Coordinates are in metres with <span class="m">z</span> up. A unit vector is written <span class="m">\hat{u}</span>, and <span class="m">\xi</span> is a uniform random number in [0, 1).</p>
 
 <h2 id="geometry">2. The room's geometry</h2>
-<p>A room is a closed surface of flat polygon faces, plus any free-standing screens inside it. Each face is triangulated by ear clipping, with holes bridged to the outline first [Eberly 2002]. Rays find the nearest face through a bounding-volume hierarchy over the triangles, and each triangle is tested by the Möller-Trumbore method [Möller and Trumbore 1997]. A point is inside the room when a ray from it crosses the surface an odd number of times.</p>
+<p>A room is a closed surface of flat polygon faces, plus any free-standing screens inside it. Each face is triangulated by ear clipping, with holes bridged to the outline first [Eberly 2002]. Rays find the nearest face through a bounding-volume hierarchy over the triangles, divided by the surface area heuristic [MacDonald and Booth 1990], and each triangle is tested by the Möller-Trumbore method [Möller and Trumbore 1997]. A point is inside the room when a ray from it crosses the surface an odd number of times.</p>
 <h3>Volume and area</h3>
 <p>The volume comes from the divergence theorem, over the faces <span class="m">i</span> with area <span class="m">A_i</span>, outward normal <span class="m">\hat{n}_i</span> and a corner <span class="m">\mathbf{x}_i</span>, about any point <span class="m">\mathbf{c}</span> (the centroid):</p>
 <div class="eq">V = \frac{1}{3} \sum_i A_i \, \hat{n}_i \cdot (\mathbf{x}_i - \mathbf{c})</div>
@@ -479,6 +479,7 @@
   <li>H. Kuttruff, "Auralization of impulse responses modeled on the basis of ray-tracing results," <i>J. Audio Eng. Soc.</i> 41, 876–880 (1993).</li>
   <li>H. Kuttruff, <i>Room Acoustics</i>, 6th ed., CRC Press (2016).</li>
   <li>A. Lundeby, T. E. Vigran, H. Bietz and M. Vorländer, "Uncertainties of measurements in room acoustics," <i>Acustica</i> 81, 344–355 (1995).</li>
+  <li>J. D. MacDonald and K. S. Booth, "Heuristics for ray tracing using space subdivision," <i>The Visual Computer</i> 6(3), 153–166 (1990).</li>
   <li>Z. Maekawa, "Noise reduction by screens," <i>Appl. Acoust.</i> 1, 157–173 (1968).</li>
   <li>G. Millington, "A modified formula for reverberation," <i>J. Acoust. Soc. Am.</i> 4, 69–82 (1932).</li>
   <li>T. Möller and B. Trumbore, "Fast, minimum storage ray-triangle intersection," <i>J. Graphics Tools</i> 2(1), 21–28 (1997).</li>
